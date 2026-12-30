@@ -383,7 +383,7 @@ namespace Mirror.Discovery
         /// <summary>
         /// Sends discovery request from client
         /// </summary>
-        public void BroadcastDiscoveryRequest()
+        public virtual void BroadcastDiscoveryRequest()
         {
             if (clientUdpClient == null)
                 return;
