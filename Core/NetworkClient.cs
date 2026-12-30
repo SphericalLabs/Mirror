@@ -1424,28 +1424,9 @@ namespace Mirror
 
                 identity.isOwned = message.isOwner;
 
-                // Ensure SyncVar hooks fire during deserialization for host client initial spawn.
-                // Fields were already set server-side, but hooks haven't fired yet because the
-                // object wasn't in NetworkClient.spawned when setters ran during OnStartServer().
-                identity.hostInitialSpawn = true;
-
-                // Configure flags before deserializing
+                // The payload is not read back on the host. It holds the state of the moment of spawning, so reading it a
+                // frame later put SyncVars and SyncLists back to that state and dropped every change made since.
                 InitializeIdentityFlags(identity);
-
-                // Deserialize components if any payload.
-                // This will trigger SyncVar hooks via GeneratedSyncVarDeserialize.
-                if (message.payload.Count > 0)
-                {
-                    using (NetworkReaderPooled payloadReader = NetworkReaderPool.Get(message.payload))
-                    {
-                        identity.DeserializeClient(payloadReader, true);
-                    }
-                }
-
-                // Clear flag after deserialization
-                identity.hostInitialSpawn = false;
-
-                // Invoke callbacks after deserializing
                 InvokeIdentityCallbacks(identity);
             }
         }
