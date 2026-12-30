@@ -1337,11 +1337,9 @@ namespace Mirror
         {
             // Debug.Log("SpawnStarted");
             PrepareToSpawnSceneObjects();
-            pendingSpawns.Clear();
             isSpawnFinished = false;
         }
 
-        static readonly Dictionary<NetworkIdentity, SpawnMessage> pendingSpawns = new Dictionary<NetworkIdentity, SpawnMessage>();
 
         internal static void OnObjectSpawnFinished(ObjectSpawnFinishedMessage _)
         {
@@ -1354,19 +1352,6 @@ namespace Mirror
                 // they are destroyed. for safety, let's double check here.
                 if (identity != null)
                 {
-                    // We may have deferred ApplySpawnPayload in OnSpawn
-                    // to avoid cross-reference race conditions with SyncVars.
-                    // Apply payload before invoking OnStartClient etc. callbacks
-                    // so that all data is there when they are invoked.
-                    // Note that Interest Management may not have updated spawned
-                    // dictionary yet, so not all identities may be in pendingSpawns.
-                    // Generally that's user error in their code, so we don't throw
-                    // a warning here, but keep the warning code for debugging if needed.
-                    if (pendingSpawns.TryGetValue(identity, out SpawnMessage message))
-                        ApplySpawnPayload(identity, message);
-                    //else
-                    //    Debug.LogWarning($"Expected pendingSpawns to contain {identity}: {identity.netId} but didn't");
-
                     // Invoke deferred SyncVar hooks BEFORE OnStartClient callbacks.
                     // This ensures all objects are in spawned dictionary (cross-references work)
                     // and hooks fire in declaration order, before user OnStartClient logic runs.
@@ -1389,7 +1374,6 @@ namespace Mirror
                 else Debug.LogWarning("Found null entry in NetworkClient.spawned. This is unexpected. Was the NetworkIdentity not destroyed properly?");
             }
 
-            pendingSpawns.Clear();
             isSpawnFinished = true;
         }
 
@@ -1581,44 +1565,10 @@ namespace Mirror
             // Debug.Log($"Client spawn handler instantiating netId={msg.netId} assetID={msg.assetId} sceneId={msg.sceneId:X} pos={msg.position}");
             if (FindOrSpawnObject(message, out NetworkIdentity identity))
             {
-                if (isSpawnFinished)
-                {
-                    ApplySpawnPayload(identity, message);
-                }
-                else
-                {
-                    // Defer ApplySpawnPayload until OnObjectSpawnFinished
-                    // add to spawned because later when we ApplySpawnPayload
-                    // there may be SyncVars that cross-reference other objects
-
-                    // When deferring ApplySpawnPayload via pendingSpawns until OnObjectSpawnFinished, 
-                    // simply copying the SpawnMessage struct isn't sufficient. The payload is an 
-                    // ArraySegment<byte> referencing the original buffer received from the server, 
-                    // managed by the client's NetworkReaderPooled. This buffer may be recycled or 
-                    // reused after OnSpawn but before ApplySpawnPayload, leading to corruption 
-                    // (e.g., EndOfStreamException in NetworkReader.ReadBlittable when reading past 
-                    // available bytes, as seen with 20+ objects in Benchmark). Deep copying payload 
-                    // ensures the data remains intact and independent of the reader's pooled buffer 
-                    // lifecycle, preventing corruption during deferred application.
-                    // Note that payload.Count is 0 if there are no components to deserialize, which
-                    // means payload.Array is null, so we must skip the deep copy in such cases.
-                    byte[] payloadCopy = new byte[message.payload.Count];
-                    if (message.payload.Count > 0)
-                        Array.Copy(message.payload.Array, message.payload.Offset, payloadCopy, 0, message.payload.Count);
-                    SpawnMessage messageCopy = new SpawnMessage
-                    {
-                        netId = message.netId,
-                        spawnFlags = message.spawnFlags, // Preserves isOwner and isLocalPlayer via flags
-                        sceneId = message.sceneId,
-                        assetId = message.assetId,
-                        position = message.position,
-                        rotation = message.rotation,
-                        scale = message.scale,
-                        payload = new ArraySegment<byte>(payloadCopy)
-                    };
-                    spawned[message.netId] = identity;
-                    pendingSpawns[identity] = messageCopy;
-                }
+                // Applied at once, also while the first objects still arrive. Those can take several frames, and an
+                // object whose Start already ran with empty SyncVars and SyncLists never saw them. Hooks and collection
+                // actions still wait for OnObjectSpawnFinished, when all objects are there.
+                ApplySpawnPayload(identity, message);
             }
         }
 
