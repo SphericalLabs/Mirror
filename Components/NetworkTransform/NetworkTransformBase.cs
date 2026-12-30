@@ -134,8 +134,6 @@ namespace Mirror
         // debugging ///////////////////////////////////////////////////////////
         [Header("Debug")]
         public bool showGizmos;
-        public bool showOverlay;
-        public Color overlayColor = new Color(0, 0, 0, 0.5f);
 
         protected override void OnValidate()
         {
@@ -487,37 +485,7 @@ namespace Mirror
         }
 
 #if UNITY_EDITOR || (!UNITY_SERVER && DEBUG)
-        // OnGUI allocates even if it does nothing. avoid in release.
         // debug ///////////////////////////////////////////////////////////////
-        protected virtual void OnGUI()
-        {
-            if (!showOverlay) return;
-            if (!Camera.main) return;
-
-            // show data next to player for easier debugging. this is very useful!
-            // IMPORTANT: this is basically an ESP hack for shooter games.
-            //            DO NOT make this available with a hotkey in release builds
-            if (!Debug.isDebugBuild) return;
-
-            // project position to screen
-            Vector3 point = Camera.main.WorldToScreenPoint(target.position);
-
-            // enough alpha, in front of camera and in screen?
-            if (point.z >= 0 && Utils.IsPointInScreen(point))
-            {
-                GUI.color = overlayColor;
-                GUILayout.BeginArea(new Rect(point.x, Screen.height - point.y, 200, 100));
-
-                // always show both client & server buffers so it's super
-                // obvious if we accidentally populate both.
-                GUILayout.Label($"Server Buffer:{serverSnapshots.Count}");
-                GUILayout.Label($"Client Buffer:{clientSnapshots.Count}");
-
-                GUILayout.EndArea();
-                GUI.color = Color.white;
-            }
-        }
-
         protected virtual void DrawGizmos(SortedList<double, TransformSnapshot> buffer)
         {
             // only draw if we have at least two entries
